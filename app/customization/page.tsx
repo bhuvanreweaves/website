@@ -12,7 +12,7 @@ import { measurementsFor } from "@/lib/size-chart";
 
 /**
  * "Customize Your Own Saree": the customer picks a shirt or kurta, its
- * material, collar and sleeve, a size (measurements pre-filled from the size
+ * material, collar and sleeve (shirt) or lining (kurta), a size (measurements pre-filled from the size
  * chart, editable), adds notes and sends the request. Requests are saved in
  * Medusa (admin → Customization requests). After sending, the customer sees
  * the address to courier their saree to, with a request number for the parcel.
@@ -27,8 +27,13 @@ const GARMENTS: { id: Garment; label: string; text: string }[] = [
   { id: "kurta", label: "Kurta", text: "A kurta made from your saree" },
 ];
 const MATERIALS = ["Cotton", "Silk", "Other material"] as const;
-const COLLARS = ["Mandarin collar", "Open notch collar"] as const;
+// Shirt: collar + sleeve. Kurta: collar + lining (no sleeve choice).
+const COLLARS: Record<Garment, readonly string[]> = {
+  shirt: ["Mandarin collar", "Open notch collar"],
+  kurta: ["V-slit collar", "Mandarin collar"],
+};
 const SLEEVES = ["Full sleeve", "Half sleeve"] as const;
+const LININGS = ["With lining", "Without lining"] as const;
 const SIZES: SizeChoice[] = ["M", "L"];
 const MEASUREMENTS = ["Chest", "Shoulder", "Length"] as const;
 
@@ -82,8 +87,9 @@ export default function CustomizationPage() {
   const [garment, setGarment] = useState<Garment | null>(null);
   const [material, setMaterial] = useState<(typeof MATERIALS)[number] | null>(null);
   const [materialOther, setMaterialOther] = useState("");
-  const [collar, setCollar] = useState<(typeof COLLARS)[number] | null>(null);
+  const [collar, setCollar] = useState<string | null>(null);
   const [sleeve, setSleeve] = useState<(typeof SLEEVES)[number] | null>(null);
+  const [lining, setLining] = useState<(typeof LININGS)[number] | null>(null);
   const [size, setSize] = useState<SizeChoice | null>(null);
   const [measurements, setMeasurements] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState("");
@@ -94,6 +100,12 @@ export default function CustomizationPage() {
   const [sending, setSending] = useState(false);
   // Request number to write on the parcel, e.g. "K7Q2ZD" (null = not sent yet)
   const [requestNumber, setRequestNumber] = useState<string | null>(null);
+
+  // Switching shirt ↔ kurta keeps the material but drops a collar the other garment doesn't offer
+  const chooseGarment = (g: Garment) => {
+    setGarment(g);
+    setCollar((c) => (c && COLLARS[g].includes(c) ? c : null));
+  };
 
   const chooseSize = (s: SizeChoice) => {
     setSize(s);
@@ -107,8 +119,9 @@ export default function CustomizationPage() {
       if (!garment) return "Choose a shirt or a kurta.";
       if (!material) return "Choose a material.";
       if (material === "Other material" && !materialOther.trim()) return "Tell us which material.";
-      if (!collar) return "Choose a collar.";
-      if (!sleeve) return "Choose full or half sleeve.";
+      if (!collar || !COLLARS[garment].includes(collar)) return "Choose a collar.";
+      if (garment === "shirt" && !sleeve) return "Choose full or half sleeve.";
+      if (garment === "kurta" && !lining) return "Choose with or without lining.";
     }
     if (step === 2) {
       if (!size) return "Choose your size.";
@@ -145,7 +158,8 @@ export default function CustomizationPage() {
           material,
           material_other: material === "Other material" ? materialOther.trim() : undefined,
           collar,
-          sleeve,
+          sleeve: garment === "shirt" ? sleeve : undefined,
+          lining: garment === "kurta" ? lining : undefined,
           size,
           measurements: Object.fromEntries(MEASUREMENTS.map((m) => [m, Number(measurements[m])])),
           notes: notes.trim() || undefined,
@@ -173,6 +187,7 @@ export default function CustomizationPage() {
     setMaterialOther("");
     setCollar(null);
     setSleeve(null);
+    setLining(null);
     setSize(null);
     setMeasurements({});
     setNotes("");
@@ -282,7 +297,7 @@ export default function CustomizationPage() {
       {/* Step Content */}
       <div className="max-w-5xl mx-auto px-6 lg:px-12 pb-20">
         <AnimatePresence mode="wait">
-          {/* Step 1: Garment, material, collar, sleeve */}
+          {/* Step 1: Garment, material, collar, then sleeve (shirt) or lining (kurta) */}
           {currentStep === 1 && (
             <motion.div key="step1" {...stepMotion}>
               <h2 className="font-serif text-2xl text-brown mb-2">What would you like?</h2>
@@ -293,7 +308,7 @@ export default function CustomizationPage() {
                   <button
                     key={g.id}
                     type="button"
-                    onClick={() => setGarment(g.id)}
+                    onClick={() => chooseGarment(g.id)}
                     className={`text-left p-6 border transition-all ${
                       garment === g.id ? "border-brown bg-beige/40" : "border-beige hover:border-warm-beige"
                     }`}
@@ -324,8 +339,12 @@ export default function CustomizationPage() {
                       </div>
                     )}
                   </div>
-                  <Choices title="Collar" options={COLLARS} value={collar} onChange={setCollar} />
-                  <Choices title="Sleeve" options={SLEEVES} value={sleeve} onChange={setSleeve} />
+                  <Choices title="Collar" options={COLLARS[garment]} value={collar} onChange={setCollar} />
+                  {garment === "shirt" ? (
+                    <Choices title="Sleeve" options={SLEEVES} value={sleeve} onChange={setSleeve} />
+                  ) : (
+                    <Choices title="Lining" options={LININGS} value={lining} onChange={setLining} />
+                  )}
                 </motion.div>
               )}
             </motion.div>
@@ -405,8 +424,8 @@ export default function CustomizationPage() {
                     <span className="text-brown font-medium">{material === "Other material" ? materialOther : material}</span>
                     <span className="text-brown/50">Collar</span>
                     <span className="text-brown font-medium">{collar}</span>
-                    <span className="text-brown/50">Sleeve</span>
-                    <span className="text-brown font-medium">{sleeve}</span>
+                    <span className="text-brown/50">{garment === "kurta" ? "Lining" : "Sleeve"}</span>
+                    <span className="text-brown font-medium">{garment === "kurta" ? lining : sleeve}</span>
                   </div>
                 </div>
 
