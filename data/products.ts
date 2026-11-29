@@ -26,7 +26,12 @@ export interface Product {
   originalPrice?: number;
   images: string[];
   sizes: Size[];
+  /** For Medusa products: the admin's "Short description" (Medusa's long description is not used). */
   description: string;
+  /** Filled-in admin fields shown next to the name and price (Product Code, Color, Size). */
+  mainDetails?: { label: string; value: string }[];
+  /** Filled-in admin fields shown under "Additional Details" (Fabric, Fit, Collar, ...). */
+  details?: { label: string; value: string }[];
   isNew?: boolean;
   isBestseller?: boolean;
   careInstructions?: string;
@@ -41,6 +46,14 @@ export interface ProductVariant {
   /** null for products without sizes (a single "default" variant) */
   size: Size | null;
   price: number;
+  /** Pieces left to buy (set in the admin's "Price & Stock"); null = not tracked, never sells out */
+  stock?: number | null;
+}
+
+/** True when stock is tracked for every size and none are left */
+export function isSoldOut(product: Product): boolean {
+  const variants = product.variants ?? [];
+  return variants.length > 0 && variants.every((v) => v.stock === 0);
 }
 
 export const products: Product[] = [
@@ -200,6 +213,8 @@ export const products: Product[] = [
 ];
 
 // Category images are placeholders until real product photos are added.
+// This order is used everywhere categories are listed (Shop menu, mobile menu,
+// filters) and for grouping products on the "Shop All" page.
 export const productCategories: {
   id: ProductCategory;
   name: string;
@@ -213,6 +228,12 @@ export const productCategories: {
     image: "https://images.unsplash.com/photo-1610030469983-98e550d6193c?w=600&q=80",
   },
   {
+    id: "dhoti",
+    name: "Dhoti",
+    description: "Traditional dhotis finished with saree borders",
+    image: "https://images.unsplash.com/photo-1602810318383-e386cc2a3ccf?w=600&q=80",
+  },
+  {
     id: "kurtas",
     name: "Kurtas",
     description: "Easy, elegant kurtas cut from the sarees you love",
@@ -220,15 +241,9 @@ export const productCategories: {
   },
   {
     id: "couple-set",
-    name: "Couple Set (Thalaivan x Thalaivi)",
-    description: "Matching pieces for two, made from the same saree",
+    name: "Thalaivan x Thalaivi",
+    description: "Inspired by the five thinai, the landscapes of Sangam poetry",
     image: "https://images.unsplash.com/photo-1621072156002-e2fccdc0b176?w=600&q=80",
-  },
-  {
-    id: "dhoti",
-    name: "Dhoti",
-    description: "Traditional dhotis finished with saree borders",
-    image: "https://images.unsplash.com/photo-1602810318383-e386cc2a3ccf?w=600&q=80",
   },
 ];
 

@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Image from "next/image";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { Star, ChevronLeft, ChevronRight, Instagram } from "lucide-react";
 import { testimonials } from "@/data/testimonials";
+
+const PHOTO_INTERVAL_MS = 3500;
 
 const initials = (name: string) =>
   name
@@ -16,12 +18,27 @@ const initials = (name: string) =>
 
 export default function Testimonials() {
   const [current, setCurrent] = useState(0);
-  if (testimonials.length === 0) return null;
+  const [photoIndex, setPhotoIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const reduceMotion = useReducedMotion();
 
   const t = testimonials[current];
+  const photoCount = t?.photos.length ?? 0;
+
+  // Slide through this customer's photos while the frame is not hovered.
+  useEffect(() => {
+    if (photoCount <= 1 || paused || reduceMotion) return;
+    const id = setInterval(() => setPhotoIndex((p) => (p + 1) % photoCount), PHOTO_INTERVAL_MS);
+    return () => clearInterval(id);
+  }, [current, photoCount, paused, reduceMotion]);
+
+  if (!t) return null;
+
   const profileUrl = `https://instagram.com/${t.instagram}`;
-  const prev = () => setCurrent((c) => (c - 1 + testimonials.length) % testimonials.length);
-  const next = () => setCurrent((c) => (c + 1) % testimonials.length);
+  const goTo = (i: number) => {
+    setCurrent((i + testimonials.length) % testimonials.length);
+    setPhotoIndex(0);
+  };
 
   return (
     <section className="overflow-hidden bg-beige/40 py-24 lg:py-32">
@@ -45,26 +62,57 @@ export default function Testimonials() {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -40 }}
             transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-            className="grid grid-cols-1 items-center gap-10 md:grid-cols-[minmax(0,240px)_1fr] md:gap-16"
+            className="grid grid-cols-1 items-center gap-10 md:grid-cols-[minmax(0,260px)_1fr] md:gap-16"
           >
-            {/* Customer photo */}
-            <a
-              href={profileUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="group relative block aspect-[4/5] w-full max-w-[240px] overflow-hidden rounded-lg bg-beige"
+            {/* Customer photos */}
+            <div
+              className="relative aspect-[3/4] w-full max-w-[260px] overflow-hidden rounded-lg bg-beige"
+              onMouseEnter={() => setPaused(true)}
+              onMouseLeave={() => setPaused(false)}
             >
-              <Image
-                src={t.photo}
-                alt={`${t.name} wearing their ${t.product}`}
-                fill
-                sizes="240px"
-                className="object-cover transition-transform duration-700 group-hover:scale-105"
-              />
-              <span className="absolute bottom-3 left-3 flex items-center gap-1.5 rounded-full bg-cream/90 px-3 py-1.5 text-xs text-brown backdrop-blur-sm">
+              {t.photos.map((src, i) => (
+                <Image
+                  key={src}
+                  src={src}
+                  alt={`${t.name} wearing their ${t.product}${
+                    photoCount > 1 ? ` (photo ${i + 1} of ${photoCount})` : ""
+                  }`}
+                  fill
+                  sizes="260px"
+                  className={`object-cover transition-[opacity,transform] duration-1000 ease-out ${
+                    i === photoIndex ? "scale-100 opacity-100" : "scale-[1.04] opacity-0"
+                  }`}
+                />
+              ))}
+
+              {photoCount > 1 && (
+                <div className="absolute inset-x-3 top-3 flex gap-1.5">
+                  {t.photos.map((src, i) => (
+                    <button
+                      key={src}
+                      onClick={() => setPhotoIndex(i)}
+                      className="h-4 flex-1"
+                      aria-label={`Show photo ${i + 1}`}
+                    >
+                      <span
+                        className={`block h-0.5 rounded-full transition-colors duration-300 ${
+                          i === photoIndex ? "bg-cream" : "bg-cream/40"
+                        }`}
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <a
+                href={profileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="absolute bottom-3 left-3 flex items-center gap-1.5 rounded-full bg-cream/90 px-3 py-1.5 text-xs text-brown backdrop-blur-sm transition-colors hover:bg-cream"
+              >
                 <Instagram size={13} strokeWidth={1.75} />@{t.instagram}
-              </span>
-            </a>
+              </a>
+            </div>
 
             {/* Story */}
             <div className="max-w-2xl">
@@ -114,7 +162,7 @@ export default function Testimonials() {
                   {testimonials.map((item, i) => (
                     <button
                       key={item.id}
-                      onClick={() => setCurrent(i)}
+                      onClick={() => goTo(i)}
                       className={`h-px transition-all duration-300 ${
                         i === current ? "w-8 bg-brown" : "w-4 bg-brown/30"
                       }`}
@@ -124,14 +172,14 @@ export default function Testimonials() {
                 </div>
                 <div className="flex gap-2">
                   <button
-                    onClick={prev}
+                    onClick={() => goTo(current - 1)}
                     className="flex h-9 w-9 items-center justify-center border border-warm-beige text-brown transition-colors hover:bg-beige"
                     aria-label="Previous story"
                   >
                     <ChevronLeft size={14} strokeWidth={1.5} />
                   </button>
                   <button
-                    onClick={next}
+                    onClick={() => goTo(current + 1)}
                     className="flex h-9 w-9 items-center justify-center border border-warm-beige text-brown transition-colors hover:bg-beige"
                     aria-label="Next story"
                   >

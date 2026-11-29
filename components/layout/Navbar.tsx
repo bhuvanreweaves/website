@@ -3,10 +3,11 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
-import { Bookmark, ShoppingBag, Menu, Search, User, X } from "lucide-react";
+import { Bookmark, ChevronDown, ShoppingBag, Menu, Search, User, X } from "lucide-react";
 import MobileMenu from "./MobileMenu";
 import BrandLogo from "./BrandLogo";
 import { useCart } from "@/components/cart/CartProvider";
+import { productCategories } from "@/data/products";
 
 const navLinks = [
   { label: "Shop", href: "/shop" },
@@ -14,6 +15,70 @@ const navLinks = [
   { label: "About", href: "/about" },
   { label: "Contact", href: "/contact" },
 ];
+
+const shopLinks = [
+  { label: "Shop All", href: "/shop" },
+  ...productCategories.map((c) => ({ label: c.name, href: `/shop?category=${c.id}` })),
+];
+
+const navLinkClass =
+  "text-xs tracking-widest uppercase text-brown/70 hover:text-brown transition-colors duration-200 relative group";
+
+/** "Shop" with a dropdown of all product categories (hover or keyboard focus). */
+function ShopMenu() {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div
+      className="relative"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+      onFocus={() => setOpen(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") setOpen(false);
+      }}
+    >
+      <Link href="/shop" aria-haspopup="true" aria-expanded={open} className={`${navLinkClass} flex items-center gap-1`}>
+        Shop
+        <ChevronDown
+          size={12}
+          strokeWidth={1.5}
+          className={`transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+        />
+        <span className="absolute -bottom-0.5 left-0 w-0 h-px bg-brown transition-all duration-300 group-hover:w-full" />
+      </Link>
+
+      <AnimatePresence>
+        {open && (
+          // pt-5 bridges the gap so the menu stays open while moving the mouse down
+          <div className="absolute left-1/2 top-full -translate-x-1/2 pt-5">
+            <motion.div
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              className="min-w-56 border border-[#E8DDCF] bg-[#F8F5F0] py-2 shadow-sm"
+            >
+              {shopLinks.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setOpen(false)}
+                  className="block whitespace-nowrap px-5 py-2.5 text-xs tracking-widest uppercase text-brown/60 transition-colors hover:bg-beige/50 hover:text-brown"
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
 
 export default function Navbar() {
   const [scrolled, setScrolled] = useState(false);
@@ -47,16 +112,16 @@ export default function Navbar() {
 
             {/* Desktop Nav */}
             <nav className="hidden md:flex items-center gap-10">
-              {navLinks.map((link) => (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  className="text-xs tracking-widest uppercase text-brown/70 hover:text-brown transition-colors duration-200 relative group"
-                >
-                  {link.label}
-                  <span className="absolute -bottom-0.5 left-0 w-0 h-px bg-brown transition-all duration-300 group-hover:w-full" />
-                </Link>
-              ))}
+              {navLinks.map((link) =>
+                link.href === "/shop" ? (
+                  <ShopMenu key={link.href} />
+                ) : (
+                  <Link key={link.href} href={link.href} className={navLinkClass}>
+                    {link.label}
+                    <span className="absolute -bottom-0.5 left-0 w-0 h-px bg-brown transition-all duration-300 group-hover:w-full" />
+                  </Link>
+                )
+              )}
             </nav>
 
             {/* Right Icons */}

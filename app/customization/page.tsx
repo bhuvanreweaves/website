@@ -1,116 +1,222 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Upload, Ruler, Palette, MessageSquare, CheckCircle, X, ArrowRight, ArrowLeft } from "lucide-react";
+import { Shirt, Ruler, CheckCircle, ArrowRight, ArrowLeft, MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SITE } from "@/lib/site-info";
+import { MEDUSA_BACKEND_URL, MEDUSA_PUBLISHABLE_KEY } from "@/lib/medusa-config";
+import { measurementsFor } from "@/lib/size-chart";
+
+/**
+ * "Customize Your Own Saree": the customer picks a shirt or kurta, its
+ * material, collar and sleeve, a size (measurements pre-filled from the size
+ * chart, editable), adds notes and sends the request. Requests are saved in
+ * Medusa (admin → Customization requests). After sending, the customer sees
+ * the address to courier their saree to, with a request number for the parcel.
+ *
+ * The choices must match src/lib/customization.ts in the backend.
+ */
+type Garment = "shirt" | "kurta";
+type SizeChoice = "M" | "L";
+
+const GARMENTS: { id: Garment; label: string; text: string }[] = [
+  { id: "shirt", label: "Shirt", text: "A shirt made from your saree" },
+  { id: "kurta", label: "Kurta", text: "A kurta made from your saree" },
+];
+const MATERIALS = ["Cotton", "Silk", "Other material"] as const;
+const COLLARS = ["Mandarin collar", "Open notch collar"] as const;
+const SLEEVES = ["Full sleeve", "Half sleeve"] as const;
+const SIZES: SizeChoice[] = ["M", "L"];
+const MEASUREMENTS = ["Chest", "Shoulder", "Length"] as const;
 
 const steps = [
-  { id: 1, label: "Inspiration", icon: Upload },
+  { id: 1, label: "Garment", icon: Shirt },
   { id: 2, label: "Measurements", icon: Ruler },
-  { id: 3, label: "Fabric", icon: Palette },
-  { id: 4, label: "Notes", icon: MessageSquare },
-  { id: 5, label: "Submit", icon: CheckCircle },
+  { id: 3, label: "Review & Submit", icon: CheckCircle },
 ];
 
-const fabricOptions = [
-  {
-    id: "handloom-cotton",
-    name: "Handloom Cotton",
-    description: "Breathable, everyday comfort. Woven on traditional looms.",
-    price: "+0",
-  },
-  {
-    id: "linen",
-    name: "Belgian Linen",
-    description: "Premium drape, ideal for shirts and casual kurtas.",
-    price: "+₹300",
-  },
-  {
-    id: "khadi",
-    name: "Handspun Khadi",
-    description: "The purest Indian textile. Rustic texture, gentle on skin.",
-    price: "+₹200",
-  },
-  {
-    id: "chanderi",
-    name: "Chanderi Silk Cotton",
-    description: "Featherlight with a natural sheen. For formal occasions.",
-    price: "+₹800",
-  },
-  {
-    id: "modal",
-    name: "Micro-Modal",
-    description: "Exceptionally soft with a subtle sheen and perfect drape.",
-    price: "+₹400",
-  },
-  {
-    id: "silk-cotton",
-    name: "Silk Cotton",
-    description: "The warmth of cotton with the lustre of silk.",
-    price: "+₹600",
-  },
-];
+const garmentName = (g: Garment | null) => (g === "kurta" ? "Kurta" : "Shirt");
+const lengthLabel = (g: Garment | null, m: string) => (m === "Length" ? `${garmentName(g)} length` : m);
 
-const measurementFields = [
-  { name: "chest", label: "Chest", unit: "inches" },
-  { name: "shoulder", label: "Shoulder", unit: "inches" },
-  { name: "waist", label: "Waist", unit: "inches" },
-  { name: "sleeveLenth", label: "Sleeve Length", unit: "inches" },
-  { name: "armhole", label: "Armhole", unit: "inches" },
-  { name: "shirtLength", label: "Shirt Length", unit: "inches" },
-  { name: "kurtaLength", label: "Kurta Length", unit: "inches (optional)" },
-];
+/** One row of choice buttons, e.g. Cotton / Silk / Other material */
+function Choices<T extends string>({
+  title,
+  options,
+  value,
+  onChange,
+}: {
+  title: string;
+  options: readonly T[];
+  value: T | null;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <div>
+      <p className="text-xs tracking-widest uppercase text-brown/60 mb-3">{title}</p>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        {options.map((o) => (
+          <button
+            key={o}
+            type="button"
+            onClick={() => onChange(o)}
+            className={`text-left px-5 py-4 border text-sm transition-all ${
+              value === o ? "border-brown bg-beige/40 text-brown" : "border-beige text-brown/70 hover:border-warm-beige"
+            }`}
+          >
+            <span className="flex items-center justify-between gap-2">
+              {o}
+              {value === o && <CheckCircle size={14} className="text-brown shrink-0" strokeWidth={2} />}
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export default function CustomizationPage() {
   const [currentStep, setCurrentStep] = useState(1);
-  const [uploadedImage, setUploadedImage] = useState<string | null>(null);
+  const [garment, setGarment] = useState<Garment | null>(null);
+  const [material, setMaterial] = useState<(typeof MATERIALS)[number] | null>(null);
+  const [materialOther, setMaterialOther] = useState("");
+  const [collar, setCollar] = useState<(typeof COLLARS)[number] | null>(null);
+  const [sleeve, setSleeve] = useState<(typeof SLEEVES)[number] | null>(null);
+  const [size, setSize] = useState<SizeChoice | null>(null);
   const [measurements, setMeasurements] = useState<Record<string, string>>({});
-  const [selectedFabric, setSelectedFabric] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
-  const [submitted, setSubmitted] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  // Request number to write on the parcel, e.g. "K7Q2ZD" (null = not sent yet)
+  const [requestNumber, setRequestNumber] = useState<string | null>(null);
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const url = URL.createObjectURL(file);
-      setUploadedImage(url);
+  const chooseSize = (s: SizeChoice) => {
+    setSize(s);
+    // Pre-filled from the size chart; the customer can still change any value
+    setMeasurements(Object.fromEntries(Object.entries(measurementsFor(s)).map(([k, v]) => [k, String(v)])));
+  };
+
+  // What's still missing on each step (null = ready to continue)
+  const stepProblem = (step: number): string | null => {
+    if (step === 1) {
+      if (!garment) return "Choose a shirt or a kurta.";
+      if (!material) return "Choose a material.";
+      if (material === "Other material" && !materialOther.trim()) return "Tell us which material.";
+      if (!collar) return "Choose a collar.";
+      if (!sleeve) return "Choose full or half sleeve.";
+    }
+    if (step === 2) {
+      if (!size) return "Choose your size.";
+      for (const m of MEASUREMENTS) {
+        const v = Number(measurements[m]);
+        if (!(v > 0 && v <= 100)) return `Check the ${lengthLabel(garment, m).toLowerCase()} measurement.`;
+      }
+    }
+    if (step === 3) {
+      if (name.trim().length < 2) return "Enter your name.";
+      if (phone.replace(/\D/g, "").length < 10) return "Enter your phone / WhatsApp number.";
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())) return "Enter a valid email address.";
+    }
+    return null;
+  };
+
+  const next = () => {
+    const problem = stepProblem(currentStep);
+    setError(problem);
+    if (!problem) setCurrentStep((s) => s + 1);
+  };
+
+  const handleSubmit = async () => {
+    const problem = [1, 2, 3].map(stepProblem).find(Boolean) ?? null;
+    setError(problem);
+    if (problem) return;
+    setSending(true);
+    try {
+      const res = await fetch(`${MEDUSA_BACKEND_URL}/store/customization-requests`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-publishable-api-key": MEDUSA_PUBLISHABLE_KEY },
+        body: JSON.stringify({
+          garment,
+          material,
+          material_other: material === "Other material" ? materialOther.trim() : undefined,
+          collar,
+          sleeve,
+          size,
+          measurements: Object.fromEntries(MEASUREMENTS.map((m) => [m, Number(measurements[m])])),
+          notes: notes.trim() || undefined,
+          name: name.trim(),
+          email: email.trim(),
+          phone: phone.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || "Could not send your request. Please try again.");
+      setRequestNumber(String(data.id ?? "").slice(-6).toUpperCase());
+      window.scrollTo({ top: 0 });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send your request. Please try again.");
+    } finally {
+      setSending(false);
     }
   };
 
-  const handleSubmit = () => {
-    setSubmitted(true);
+  const startOver = () => {
+    setRequestNumber(null);
+    setCurrentStep(1);
+    setGarment(null);
+    setMaterial(null);
+    setMaterialOther("");
+    setCollar(null);
+    setSleeve(null);
+    setSize(null);
+    setMeasurements({});
+    setNotes("");
+    setError(null);
   };
 
-  if (submitted) {
+  if (requestNumber !== null) {
     return (
-      <div className="min-h-screen bg-cream flex items-center justify-center">
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95 }}
-          animate={{ opacity: 1, scale: 1 }}
-          className="text-center max-w-md px-6"
-        >
+      <div className="min-h-screen bg-cream flex items-center justify-center pt-28 pb-20">
+        <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="text-center max-w-lg px-6">
           <div className="w-16 h-16 border-2 border-brown flex items-center justify-center mx-auto mb-8">
             <CheckCircle size={28} className="text-brown" strokeWidth={1.5} />
           </div>
-          <h2 className="font-serif text-3xl text-brown mb-4">
-            Request Received
-          </h2>
+          <h2 className="font-serif text-3xl text-brown mb-4">Request Received</h2>
           <p className="text-sm text-brown/60 leading-relaxed mb-8">
-            Thank you for your customization request. Our team will review your
-            details and get back to you within 24-48 hours on WhatsApp or email
-            to confirm fabric availability, pricing, and timelines.
+            Thank you! Our team will review your request and get back to you on WhatsApp or email within 24–48 hours to
+            confirm the details, price and timeline.
           </p>
-          <div className="bg-beige/50 p-4 mb-8">
-            <p className="text-xs tracking-widest uppercase text-brown/40 mb-2">Estimated Turnaround</p>
-            <p className="font-serif text-xl text-brown">5–7 Working Days</p>
+
+          {/* Where to send the saree */}
+          <div className="text-left border border-brown/30 bg-beige/30 p-6 mb-8">
+            <p className="flex items-center gap-2 text-xs tracking-widest uppercase text-brown/60 mb-4">
+              <MapPin size={14} strokeWidth={1.5} />
+              Courier your saree to
+            </p>
+            <p className="font-serif text-xl text-brown mb-1">{SITE.name}</p>
+            <p className="text-sm text-brown/80 leading-relaxed">{SITE.address}</p>
+            <p className="text-sm text-brown/80 mt-1">Phone: {SITE.phoneDisplay}</p>
+            {requestNumber && (
+              <div className="mt-5 pt-4 border-t border-brown/15">
+                <p className="text-xs text-brown/60 mb-1">Please write this request number and your name on the parcel:</p>
+                <p className="font-sans text-xl font-medium tracking-[0.2em] text-brown">BR-{requestNumber}</p>
+              </div>
+            )}
           </div>
+          <p className="text-xs text-brown/50 mb-8">
+            Questions about sending your saree? Message us on{" "}
+            <a href={`https://wa.me/${SITE.whatsappNumber}`} className="underline hover:text-brown">
+              WhatsApp
+            </a>
+            .
+          </p>
           <button
-            onClick={() => { setSubmitted(false); setCurrentStep(1); }}
+            onClick={startOver}
             className="text-xs tracking-widest uppercase text-brown/50 hover:text-brown transition-colors underline"
           >
             Submit Another Request
@@ -120,28 +226,29 @@ export default function CustomizationPage() {
     );
   }
 
+  const stepMotion = {
+    initial: { opacity: 0, x: 20 },
+    animate: { opacity: 1, x: 0 },
+    exit: { opacity: 0, x: -20 },
+    transition: { duration: 0.4 },
+  };
+
   return (
     <div className="min-h-screen bg-cream pt-20">
       {/* Header */}
       <div className="max-w-5xl mx-auto px-6 lg:px-12 pt-12 pb-10">
-        <motion.div
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6 }}
-        >
+        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
           <p className="section-subtitle">Made from Your Saree</p>
-          <h1 className="font-serif text-4xl md:text-5xl text-brown mb-2">
-            Customize Your Garment
-          </h1>
+          <h1 className="font-serif text-4xl md:text-5xl text-brown mb-2">Customize Your Own Saree</h1>
           <p className="text-sm text-brown/50 max-w-xl">
-            Share your vision and measurements. We'll craft something truly yours.
+            Turn your saree into a shirt or kurta, made to your size. It takes three quick steps.
           </p>
         </motion.div>
       </div>
 
       {/* Step Progress */}
       <div className="max-w-5xl mx-auto px-6 lg:px-12 mb-12">
-        <div className="flex items-center gap-0">
+        <div className="flex items-center gap-0 max-w-xl">
           {steps.map((step, i) => (
             <React.Fragment key={step.id}>
               <div className="flex flex-col items-center gap-2">
@@ -154,14 +261,10 @@ export default function CustomizationPage() {
                       : "border-beige text-brown/30"
                   }`}
                 >
-                  {currentStep > step.id ? (
-                    <CheckCircle size={14} strokeWidth={1.5} />
-                  ) : (
-                    <step.icon size={14} strokeWidth={1.5} />
-                  )}
+                  {currentStep > step.id ? <CheckCircle size={14} strokeWidth={1.5} /> : <step.icon size={14} strokeWidth={1.5} />}
                 </div>
                 <span
-                  className={`text-[9px] tracking-widest uppercase hidden sm:block ${
+                  className={`text-[9px] tracking-widest uppercase hidden sm:block whitespace-nowrap ${
                     currentStep === step.id ? "text-brown" : "text-brown/30"
                   }`}
                 >
@@ -169,11 +272,7 @@ export default function CustomizationPage() {
                 </span>
               </div>
               {i < steps.length - 1 && (
-                <div
-                  className={`flex-1 h-px transition-colors ${
-                    currentStep > step.id ? "bg-brown" : "bg-beige"
-                  }`}
-                />
+                <div className={`flex-1 h-px transition-colors ${currentStep > step.id ? "bg-brown" : "bg-beige"}`} />
               )}
             </React.Fragment>
           ))}
@@ -183,102 +282,104 @@ export default function CustomizationPage() {
       {/* Step Content */}
       <div className="max-w-5xl mx-auto px-6 lg:px-12 pb-20">
         <AnimatePresence mode="wait">
-          {/* Step 1: Upload */}
+          {/* Step 1: Garment, material, collar, sleeve */}
           {currentStep === 1 && (
-            <motion.div
-              key="step1"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.4 }}
-            >
-              <h2 className="font-serif text-2xl text-brown mb-2">Upload Your Inspiration</h2>
-              <p className="text-sm text-brown/50 mb-8 max-w-xl">
-                Share a photo, screenshot, or sketch of a garment style you love. This helps our artisans understand your vision.
-              </p>
+            <motion.div key="step1" {...stepMotion}>
+              <h2 className="font-serif text-2xl text-brown mb-2">What would you like?</h2>
+              <p className="text-sm text-brown/50 mb-8 max-w-xl">Choose a shirt or a kurta, then how you'd like it made.</p>
 
-              <div
-                onClick={() => fileInputRef.current?.click()}
-                className={`relative border-2 border-dashed transition-colors cursor-pointer flex flex-col items-center justify-center p-16 max-w-md ${
-                  uploadedImage ? "border-brown/40" : "border-beige hover:border-warm-beige"
-                }`}
-              >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleImageUpload}
-                  className="hidden"
-                />
-                {uploadedImage ? (
-                  <div className="relative w-full aspect-square max-w-xs">
-                    <img src={uploadedImage} alt="Uploaded" className="w-full h-full object-cover" />
-                    <button
-                      onClick={(e) => { e.stopPropagation(); setUploadedImage(null); }}
-                      className="absolute top-2 right-2 bg-brown text-cream w-6 h-6 flex items-center justify-center"
-                    >
-                      <X size={12} />
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <Upload size={24} className="text-brown/30 mb-4" strokeWidth={1.5} />
-                    <p className="text-sm text-brown/50 text-center">
-                      Click to upload or drag & drop
-                    </p>
-                    <p className="text-xs text-brown/30 mt-1">PNG, JPG up to 10MB</p>
-                  </>
-                )}
-              </div>
-
-              <p className="mt-4 text-xs text-brown/40">
-                Don't have a reference image? No worries — you can skip this step and describe your vision in the notes.
-              </p>
-            </motion.div>
-          )}
-
-          {/* Step 2: Measurements */}
-          {currentStep === 2 && (
-            <motion.div
-              key="step2"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.4 }}
-            >
-              <h2 className="font-serif text-2xl text-brown mb-2">Your Measurements</h2>
-              <p className="text-sm text-brown/50 mb-8 max-w-xl">
-                Provide accurate measurements for the perfect fit. All measurements should be in inches.
-              </p>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-10 gap-y-6 max-w-xl">
-                {measurementFields.map((field) => (
-                  <div key={field.name}>
-                    <Label htmlFor={field.name} className="mb-2 block">
-                      {field.label}
-                    </Label>
-                    <div className="flex items-end gap-2">
-                      <Input
-                        id={field.name}
-                        type="number"
-                        placeholder="0.0"
-                        step="0.5"
-                        min="0"
-                        value={measurements[field.name] || ""}
-                        onChange={(e) =>
-                          setMeasurements((m) => ({ ...m, [field.name]: e.target.value }))
-                        }
-                        className="flex-1"
-                      />
-                      <span className="text-xs text-brown/40 pb-3">{field.unit}</span>
-                    </div>
-                  </div>
+              <div className="grid grid-cols-2 gap-4 max-w-xl mb-10">
+                {GARMENTS.map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => setGarment(g.id)}
+                    className={`text-left p-6 border transition-all ${
+                      garment === g.id ? "border-brown bg-beige/40" : "border-beige hover:border-warm-beige"
+                    }`}
+                  >
+                    <span className="flex items-center justify-between">
+                      <span className="font-serif text-2xl text-brown">{g.label}</span>
+                      {garment === g.id && <CheckCircle size={16} className="text-brown" strokeWidth={2} />}
+                    </span>
+                    <span className="block text-xs text-brown/50 mt-2">{g.text}</span>
+                  </button>
                 ))}
               </div>
 
+              {garment && (
+                <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-8 max-w-3xl">
+                  <div>
+                    <Choices title="Material" options={MATERIALS} value={material} onChange={setMaterial} />
+                    {material === "Other material" && (
+                      <div className="mt-4 max-w-sm">
+                        <Label htmlFor="material-other" className="mb-2 block">Which material?</Label>
+                        <Input
+                          id="material-other"
+                          placeholder="e.g. Linen, Chanderi"
+                          value={materialOther}
+                          onChange={(e) => setMaterialOther(e.target.value)}
+                          maxLength={200}
+                        />
+                      </div>
+                    )}
+                  </div>
+                  <Choices title="Collar" options={COLLARS} value={collar} onChange={setCollar} />
+                  <Choices title="Sleeve" options={SLEEVES} value={sleeve} onChange={setSleeve} />
+                </motion.div>
+              )}
+            </motion.div>
+          )}
+
+          {/* Step 2: Size and measurements */}
+          {currentStep === 2 && (
+            <motion.div key="step2" {...stepMotion}>
+              <h2 className="font-serif text-2xl text-brown mb-2">Your Size</h2>
+              <p className="text-sm text-brown/50 mb-8 max-w-xl">
+                Pick M or L. We fill in the measurements from our size chart; change any of them if you need a different
+                fit. All measurements are in inches.
+              </p>
+
+              <div className="flex gap-3 mb-10">
+                {SIZES.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => chooseSize(s)}
+                    className={`w-16 h-16 border font-serif text-xl transition-all ${
+                      size === s ? "border-brown bg-brown text-cream" : "border-warm-beige text-brown hover:border-brown"
+                    }`}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+
+              {size && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-10 gap-y-6 max-w-2xl">
+                  {MEASUREMENTS.map((m) => (
+                    <div key={m}>
+                      <Label htmlFor={`m-${m}`} className="mb-2 block">{lengthLabel(garment, m)}</Label>
+                      <div className="flex items-end gap-2">
+                        <Input
+                          id={`m-${m}`}
+                          type="number"
+                          step="0.5"
+                          min="0"
+                          value={measurements[m] ?? ""}
+                          onChange={(e) => setMeasurements((prev) => ({ ...prev, [m]: e.target.value }))}
+                          className="flex-1"
+                        />
+                        <span className="text-xs text-brown/40 pb-3">inches</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               <div className="mt-8 p-4 bg-beige/40 max-w-xl">
                 <p className="text-xs text-brown/50">
-                  <strong className="text-brown">Need help measuring?</strong> Our team can guide you via WhatsApp. Contact us at{" "}
+                  <strong className="text-brown">Need help measuring?</strong> Our team can guide you on WhatsApp at{" "}
                   <a href={`https://wa.me/${SITE.whatsappNumber}`} className="underline hover:text-brown">
                     {SITE.phoneDisplay}
                   </a>
@@ -287,162 +388,85 @@ export default function CustomizationPage() {
             </motion.div>
           )}
 
-          {/* Step 3: Fabric */}
+          {/* Step 3: Review, notes, contact, submit */}
           {currentStep === 3 && (
-            <motion.div
-              key="step3"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.4 }}
-            >
-              <h2 className="font-serif text-2xl text-brown mb-2">Choose Your Fabric</h2>
-              <p className="text-sm text-brown/50 mb-8 max-w-xl">
-                Select the fabric that suits your style and occasion.
-              </p>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 max-w-3xl">
-                {fabricOptions.map((fabric) => (
-                  <button
-                    key={fabric.id}
-                    onClick={() => setSelectedFabric(fabric.id)}
-                    className={`text-left p-5 border transition-all ${
-                      selectedFabric === fabric.id
-                        ? "border-brown bg-beige/30"
-                        : "border-beige hover:border-warm-beige"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between mb-2">
-                      <h3 className="text-sm font-medium text-brown">{fabric.name}</h3>
-                      <span className="text-xs text-brown/40">{fabric.price}</span>
-                    </div>
-                    <p className="text-xs text-brown/50 leading-relaxed">{fabric.description}</p>
-                    {selectedFabric === fabric.id && (
-                      <div className="mt-3 flex items-center gap-1">
-                        <CheckCircle size={12} className="text-brown" strokeWidth={2} />
-                        <span className="text-xs text-brown">Selected</span>
-                      </div>
-                    )}
-                  </button>
-                ))}
-              </div>
-            </motion.div>
-          )}
-
-          {/* Step 4: Notes */}
-          {currentStep === 4 && (
-            <motion.div
-              key="step4"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.4 }}
-            >
-              <h2 className="font-serif text-2xl text-brown mb-2">Additional Notes</h2>
-              <p className="text-sm text-brown/50 mb-8 max-w-xl">
-                Any specific requirements, styling preferences, or occasion details you'd like us to know.
-              </p>
-
-              <div className="max-w-xl">
-                <textarea
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="e.g. — I want a mandarin collar, button-down style. This is for a wedding in December. I prefer earthy tones — mustard or terracotta."
-                  rows={6}
-                  className="w-full border-0 border-b border-warm-beige bg-transparent py-3 text-brown placeholder:text-brown/30 focus:outline-none focus:border-brown transition-colors text-sm resize-none"
-                />
-                <p className="text-xs text-brown/30 mt-2">{notes.length}/500 characters</p>
-              </div>
-
-              {/* Contact fields */}
-              <div className="mt-10 max-w-xl grid grid-cols-1 sm:grid-cols-2 gap-8">
-                <div>
-                  <Label htmlFor="cname" className="mb-2 block">Your Name</Label>
-                  <Input id="cname" placeholder="Full name" />
-                </div>
-                <div>
-                  <Label htmlFor="cphone" className="mb-2 block">Phone / WhatsApp</Label>
-                  <Input id="cphone" placeholder="+91 XXXXX XXXXX" type="tel" />
-                </div>
-                <div className="sm:col-span-2">
-                  <Label htmlFor="cemail" className="mb-2 block">Email Address</Label>
-                  <Input id="cemail" placeholder="your@email.com" type="email" />
-                </div>
-              </div>
-            </motion.div>
-          )}
-
-          {/* Step 5: Review */}
-          {currentStep === 5 && (
-            <motion.div
-              key="step5"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.4 }}
-            >
+            <motion.div key="step3" {...stepMotion}>
               <h2 className="font-serif text-2xl text-brown mb-2">Review & Submit</h2>
-              <p className="text-sm text-brown/50 mb-8 max-w-xl">
-                Review your customization request before submitting.
-              </p>
+              <p className="text-sm text-brown/50 mb-8 max-w-xl">Check your choices, add anything else we should know, and send.</p>
 
               <div className="max-w-xl space-y-6">
                 <div className="border border-beige p-5">
-                  <p className="text-xs tracking-widest uppercase text-brown/40 mb-3">Reference Image</p>
-                  {uploadedImage ? (
-                    <img src={uploadedImage} alt="Reference" className="w-20 h-20 object-cover" />
-                  ) : (
-                    <p className="text-sm text-brown/40">No image uploaded</p>
-                  )}
+                  <div className="flex items-center justify-between mb-3">
+                    <p className="text-xs tracking-widest uppercase text-brown/40">Your {garmentName(garment)}</p>
+                    <button onClick={() => setCurrentStep(1)} className="text-xs text-brown/50 underline hover:text-brown">Change</button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-y-2 gap-x-6 text-xs">
+                    <span className="text-brown/50">Material</span>
+                    <span className="text-brown font-medium">{material === "Other material" ? materialOther : material}</span>
+                    <span className="text-brown/50">Collar</span>
+                    <span className="text-brown font-medium">{collar}</span>
+                    <span className="text-brown/50">Sleeve</span>
+                    <span className="text-brown font-medium">{sleeve}</span>
+                  </div>
                 </div>
 
                 <div className="border border-beige p-5">
-                  <p className="text-xs tracking-widest uppercase text-brown/40 mb-3">Measurements</p>
-                  <div className="grid grid-cols-2 gap-y-2 gap-x-6">
-                    {measurementFields.map((f) => (
-                      <div key={f.name} className="flex justify-between">
-                        <span className="text-xs text-brown/50">{f.label}</span>
-                        <span className="text-xs text-brown font-medium">
-                          {measurements[f.name] ? `${measurements[f.name]}"` : "—"}
-                        </span>
-                      </div>
+                  <div className="flex items-center justify-between mb-3">
+                    <p className="text-xs tracking-widest uppercase text-brown/40">Size {size}</p>
+                    <button onClick={() => setCurrentStep(2)} className="text-xs text-brown/50 underline hover:text-brown">Change</button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-y-2 gap-x-6 text-xs">
+                    {MEASUREMENTS.map((m) => (
+                      <React.Fragment key={m}>
+                        <span className="text-brown/50">{lengthLabel(garment, m)}</span>
+                        <span className="text-brown font-medium">{measurements[m]}"</span>
+                      </React.Fragment>
                     ))}
                   </div>
                 </div>
 
-                <div className="border border-beige p-5">
-                  <p className="text-xs tracking-widest uppercase text-brown/40 mb-3">Fabric</p>
-                  <p className="text-sm text-brown">
-                    {selectedFabric
-                      ? fabricOptions.find((f) => f.id === selectedFabric)?.name
-                      : "Not selected"}
-                  </p>
+                <div>
+                  <Label htmlFor="notes" className="mb-2 block">Additional notes (optional)</Label>
+                  <textarea
+                    id="notes"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value.slice(0, 1000))}
+                    placeholder="e.g. This is for a wedding in December. Please keep the border on the sleeves."
+                    rows={4}
+                    className="w-full border-0 border-b border-warm-beige bg-transparent py-3 text-brown placeholder:text-brown/30 focus:outline-none focus:border-brown transition-colors text-sm resize-none"
+                  />
+                  <p className="text-xs text-brown/30 mt-2">{notes.length}/1000 characters</p>
                 </div>
 
-                {notes && (
-                  <div className="border border-beige p-5">
-                    <p className="text-xs tracking-widest uppercase text-brown/40 mb-3">Notes</p>
-                    <p className="text-sm text-brown/70 leading-relaxed">{notes}</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-8">
+                  <div>
+                    <Label htmlFor="cname" className="mb-2 block">Your Name</Label>
+                    <Input id="cname" placeholder="Full name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
                   </div>
-                )}
-
-                <div className="border border-beige p-5 bg-beige/20">
-                  <p className="text-xs tracking-widest uppercase text-brown/40 mb-2">Estimated Timeline</p>
-                  <p className="font-serif text-xl text-brown">5–7 Working Days</p>
-                  <p className="text-xs text-brown/40 mt-1">
-                    Our team will confirm exact timeline after reviewing your request
-                  </p>
+                  <div>
+                    <Label htmlFor="cphone" className="mb-2 block">Phone / WhatsApp</Label>
+                    <Input id="cphone" placeholder="+91 XXXXX XXXXX" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={20} />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <Label htmlFor="cemail" className="mb-2 block">Email Address</Label>
+                    <Input id="cemail" placeholder="your@email.com" type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} />
+                  </div>
                 </div>
               </div>
             </motion.div>
           )}
         </AnimatePresence>
 
+        {error && <p className="mt-8 max-w-xl text-sm text-[#9A4A2A]">{error}</p>}
+
         {/* Navigation */}
-        <div className="flex items-center justify-between mt-12 max-w-xl">
+        <div className="flex items-center justify-between mt-8 max-w-xl">
           {currentStep > 1 ? (
             <button
-              onClick={() => setCurrentStep((s) => s - 1)}
+              onClick={() => {
+                setError(null);
+                setCurrentStep((s) => s - 1);
+              }}
               className="flex items-center gap-2 text-xs tracking-widest uppercase text-brown/50 hover:text-brown transition-colors"
             >
               <ArrowLeft size={12} strokeWidth={1.5} />
@@ -452,14 +476,14 @@ export default function CustomizationPage() {
             <div />
           )}
 
-          {currentStep < 5 ? (
-            <Button onClick={() => setCurrentStep((s) => s + 1)} size="default">
+          {currentStep < 3 ? (
+            <Button onClick={next} size="default">
               Continue
               <ArrowRight size={12} className="ml-2" strokeWidth={1.5} />
             </Button>
           ) : (
-            <Button onClick={handleSubmit} size="default">
-              Submit Request
+            <Button onClick={handleSubmit} size="default" disabled={sending}>
+              {sending ? "Sending…" : "Submit Request"}
               <CheckCircle size={12} className="ml-2" strokeWidth={1.5} />
             </Button>
           )}

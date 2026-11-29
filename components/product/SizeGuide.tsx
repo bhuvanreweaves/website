@@ -9,14 +9,11 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import type { Size } from "@/data/products";
+import { CHART_SIZES, SIZE_CHART } from "@/lib/size-chart";
 
-// Garment measurements in inches
-const SIZES: Size[] = ["S", "M", "L", "XL", "XXL"];
-const MEASUREMENTS: { label: string; values: number[] }[] = [
-  { label: "Chest", values: [38, 40, 42, 44, 46] },
-  { label: "Shoulder", values: [17.5, 18, 18.5, 19, 19.5] },
-  { label: "Length", values: [28, 29, 30, 31, 32] },
-];
+// Garment measurements in inches (lib/size-chart.ts, shared with "Customize Your Own Saree")
+const SIZES: readonly Size[] = CHART_SIZES;
+const MEASUREMENTS = SIZE_CHART;
 
 export function SizeGuide({ selectedSize }: { selectedSize?: Size | null }) {
   return (

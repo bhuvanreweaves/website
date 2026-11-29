@@ -18,7 +18,7 @@ const PUB_KEY = MEDUSA_PUBLISHABLE_KEY;
 
 // region_id makes Medusa return each variant's price in that region (INR)
 const FIELDS =
-  `region_id=${MEDUSA_REGION_ID}&fields=%2Bvariants.calculated_price,*categories,%2Bvariants.options,%2Bvariants.options.option,%2Bimages,%2Btags,%2Bmetadata,%2Bvariants.inventory_quantity`;
+  `region_id=${MEDUSA_REGION_ID}&fields=%2Bvariants.calculated_price,*categories,%2Bvariants.options,%2Bvariants.options.option,%2Bimages,%2Btags,%2Bmetadata,%2Bvariants.inventory_quantity,%2Bvariants.manage_inventory`;
 
 async function medusaFetch(path: string) {
   const res = await fetch(`${BACKEND_URL}${path}`, {
@@ -29,6 +29,37 @@ async function medusaFetch(path: string) {
   });
   if (!res.ok) throw new Error(`Medusa API error: ${res.status}`);
   return res.json();
+}
+
+// Product detail fields typed in the Medusa admin (saved in product metadata).
+// Empty fields are left out.
+type FieldList = [key: string, label: string][];
+
+// Main details, shown next to the product name and price
+const MAIN_FIELDS: FieldList = [
+  ["product_code", "Product Code"],
+  ["color", "Color"],
+  ["size", "Size"],
+  ["length", "Length"],
+];
+
+// Shown below, under "Additional Details"
+const ADDITIONAL_FIELDS: FieldList = [
+  ["fabric", "Fabric"],
+  ["material", "Material"],
+  ["fit", "Fit"],
+  ["collar", "Collar"],
+  ["body_color", "Body Color"],
+  ["border_color", "Border Color"],
+  ["neckline", "Neckline"],
+];
+
+function filledFields(meta: Record<string, unknown>, fields: FieldList) {
+  return fields.flatMap(([key, label]) => {
+    const raw = meta[key];
+    const value = typeof raw === "string" ? raw.trim() : "";
+    return value ? [{ label, value }] : [];
+  });
 }
 
 function mapMedusaProduct(p: any): Product {
@@ -42,6 +73,8 @@ function mapMedusaProduct(p: any): Product {
       id: v.id,
       size: (sizeOption?.value as Size) ?? null,
       price: v.calculated_price?.calculated_amount ?? 0,
+      // Medusa counts down pieces left as orders come in (only when stock is tracked)
+      stock: v.manage_inventory ? Math.max(0, Number(v.inventory_quantity ?? 0)) : null,
     };
   });
   const pricedVariants = variants.filter((v) => v.price > 0);
@@ -70,10 +103,12 @@ function mapMedusaProduct(p: any): Product {
     category,
     price,
     originalPrice: meta.original_price ? Number(meta.original_price) : undefined,
-    description: p.description || "",
-    fabric: (meta.fabric || "Cotton") as Fabric,
-    careInstructions:
-      meta.care_instructions || "Dry clean recommended.",
+    // Only the admin's "Short description"; Medusa's own long description is not shown.
+    description: typeof meta.short_description === "string" ? meta.short_description.trim() : "",
+    mainDetails: filledFields(meta, MAIN_FIELDS),
+    details: filledFields(meta, ADDITIONAL_FIELDS),
+    // Card label, e.g. "COTTON". Veshtis fill in "Material" instead of "Fabric".
+    fabric: (meta.fabric || meta.material || "Cotton") as Fabric,
     shippingInfo:
       meta.shipping_info || SHIPPING_SUMMARY,
     sizes,

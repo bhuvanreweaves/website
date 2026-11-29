@@ -31,9 +31,9 @@ export const metadata: Metadata = {
     template: "%s | Bhuvan Reweaves",
   },
   description:
-    "Shirts, kurtas, Thalaivan x Thalaivi couple sets and dhotis, handcrafted from Indian sarees — silk, cotton, Kanjivaram and Banarasi. Shop one-of-a-kind pieces, or send us your own saree.",
+    "Shirts, dhotis, kurtas and the Thalaivan x Thalaivi collection, handcrafted from Indian sarees — silk, cotton, Kanjivaram and Banarasi. Shop one-of-a-kind pieces, or send us your own saree.",
   keywords:
-    "saree to shirt, shirts from sarees, saree kurta, couple set, Thalaivan Thalaivi, saree dhoti, saree upcycling, handcrafted shirts, Kanjivaram shirt, Banarasi shirt",
+    "saree to shirt, shirts from sarees, saree kurta, Thalaivan Thalaivi, saree dhoti, saree upcycling, handcrafted shirts, Kanjivaram shirt, Banarasi shirt",
   openGraph: {
     title: "Bhuvan Reweaves — Handcrafted from Sarees",
     description: "Your saree, given a new life. Handcrafted, one of a kind.",

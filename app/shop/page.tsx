@@ -2,12 +2,15 @@
 
 import React, { useState, useMemo, useEffect, Suspense } from "react";
 import Image from "next/image";
+import { ImagePlaceholder } from "@/components/product/ImagePlaceholder";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
-import { Eye, SlidersHorizontal, X } from "lucide-react";
+import { SlidersHorizontal, X } from "lucide-react";
 import {
+  getCategoryName,
   isProductCategory,
+  isSoldOut,
   productCategories,
   type Product,
   type ProductCategory,
@@ -83,10 +86,17 @@ function ShopContent() {
     if (selectedFabrics.length > 0)
       result = result.filter((p) => selectedFabrics.includes(p.fabric));
     if (priceMax !== null) result = result.filter((p) => p.price <= priceMax);
+    if (sortBy === "latest") {
+      // Grouped by category in menu order: Shirts, Dhoti, Kurtas, Thalaivan x Thalaivi
+      const rank = (c: ProductCategory) => productCategories.findIndex((pc) => pc.id === c);
+      result.sort((a, b) => rank(a.category) - rank(b.category));
+    }
     if (sortBy === "price-low") result.sort((a, b) => a.price - b.price);
     if (sortBy === "price-high") result.sort((a, b) => b.price - a.price);
     return result;
   }, [products, category, selectedFabrics, sortBy, priceMax]);
+
+  const currentCategory = productCategories.find((c) => c.id === category);
 
   const toggleFabric = (fabric: Fabric) => {
     setSelectedFabrics((prev) =>
@@ -105,8 +115,11 @@ function ShopContent() {
         >
           <p className="section-subtitle">Our Store</p>
           <h1 className="font-serif text-4xl md:text-5xl text-brown">
-            Handcrafted from Sarees
+            {currentCategory ? currentCategory.name : "Handcrafted from Sarees"}
           </h1>
+          {currentCategory && (
+            <p className="mt-3 text-sm text-brown/60">{currentCategory.description}</p>
+          )}
         </motion.div>
       </div>
 
@@ -279,15 +292,28 @@ function ShopContent() {
                     transition={{ delay: i * 0.06, duration: 0.5 }}
                     className="group"
                   >
-                    {/* Image */}
-                    <div className="relative overflow-hidden aspect-[3/4] bg-warm-beige/30 mb-3">
-                      <Image
-                        src={product.images[0]}
-                        alt={product.name}
-                        fill
-                        className="object-cover transition-transform duration-700 group-hover:scale-105"
-                        sizes="(max-width: 768px) 50vw, 33vw"
-                      />
+                    {/* Image (opens the product page) */}
+                    <Link
+                      href={`/product/${product.slug}`}
+                      aria-label={product.name}
+                      className="relative block overflow-hidden aspect-[3/4] bg-warm-beige/30 mb-3"
+                    >
+                      {product.images[0] ? (
+                        <Image
+                          src={product.images[0]}
+                          alt={product.name}
+                          fill
+                          className="object-cover transition-transform duration-700 group-hover:scale-105"
+                          sizes="(max-width: 768px) 50vw, 33vw"
+                        />
+                      ) : (
+                        <ImagePlaceholder />
+                      )}
+                      {isSoldOut(product) && (
+                        <span className="absolute top-3 right-3 bg-cream/90 px-2 py-1 text-[9px] tracking-widest uppercase text-brown">
+                          Sold out
+                        </span>
+                      )}
                       <div className="absolute top-3 left-3 flex flex-col gap-1.5">
                         {product.isNew && (
                           <Badge variant="new" className="text-[8px]">New</Badge>
@@ -296,19 +322,10 @@ function ShopContent() {
                           <Badge variant="bestseller" className="text-[8px]">Bestseller</Badge>
                         )}
                       </div>
-                      <div className="absolute bottom-0 left-0 right-0 translate-y-full group-hover:translate-y-0 transition-transform duration-300">
-                        <Link
-                          href={`/product/${product.slug}`}
-                          className="flex items-center justify-center gap-2 bg-brown text-cream py-3 text-xs tracking-widest uppercase w-full"
-                        >
-                          <Eye size={12} strokeWidth={1.5} />
-                          View Product
-                        </Link>
-                      </div>
-                    </div>
+                    </Link>
 
                     <p className="text-[9px] tracking-widest uppercase text-brown/40 mb-1">
-                      {product.category.replace(/-/g, " ")} · {product.fabric}
+                      {getCategoryName(product.category)} · {product.fabric}
                     </p>
                     <h3 className="font-serif text-base text-brown mb-1.5 leading-snug">
                       <Link href={`/product/${product.slug}`} className="hover:opacity-70 transition-opacity">

@@ -2,18 +2,20 @@
 
 import React, { useState, useEffect } from "react";
 import Image from "next/image";
+import { ImagePlaceholder } from "@/components/product/ImagePlaceholder";
 import Link from "next/link";
 import { notFound, useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { Minus, Plus, ShoppingBag, Zap, ArrowLeft, Share2 } from "lucide-react";
 import { use } from "react";
-import { getCategoryName, type Product, type Size } from "@/data/products";
+import { getCategoryName, isSoldOut, type Product, type Size } from "@/data/products";
 import { fetchProductBySlug } from "@/lib/medusa-api";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useCart } from "@/components/cart/CartProvider";
 import { SizeGuide } from "@/components/product/SizeGuide";
+import { CARE_GUIDE } from "@/lib/site-info";
 
 function formatPrice(price: number) {
   return new Intl.NumberFormat("en-IN", {
@@ -54,8 +56,20 @@ export default function ProductPage({
   const selectedVariant = product.variants?.find((v) =>
     needsSize ? v.size === selectedSize : true
   );
-  const canAddToCart = !!selectedVariant && !cartBusy;
   const displayPrice = selectedVariant?.price || product.price;
+
+  // Stock (only for sizes where it is tracked): "Only 2 left" … "Sold out"
+  const soldOut = isSoldOut(product);
+  const stockLeft = selectedVariant?.stock ?? null;
+  const maxQuantity = stockLeft ?? Infinity;
+  const canAddToCart = !!selectedVariant && !cartBusy && stockLeft !== 0;
+  const stockMessage = soldOut || stockLeft === 0 ? "Sold out" : stockLeft !== null ? `Only ${stockLeft} left` : null;
+
+  const chooseSize = (size: Size) => {
+    setSelectedSize(size);
+    const left = product.variants?.find((v) => v.size === size)?.stock;
+    if (left != null) setQuantity((q) => Math.max(1, Math.min(q, left)));
+  };
 
   // Adds the chosen size to the cart and opens the cart drawer
   const handleAddToCart = async () => {
@@ -100,14 +114,18 @@ export default function ProductPage({
           >
             {/* Main Image */}
             <div className="relative aspect-[4/5] overflow-hidden bg-warm-beige/30 mb-3">
-              <Image
-                src={product.images[selectedImage]}
-                alt={product.name}
-                fill
-                priority
-                className="object-cover transition-opacity duration-300"
-                sizes="(max-width: 1024px) 100vw, 50vw"
-              />
+              {product.images[selectedImage] ? (
+                <Image
+                  src={product.images[selectedImage]}
+                  alt={product.name}
+                  fill
+                  priority
+                  className="object-cover transition-opacity duration-300"
+                  sizes="(max-width: 1024px) 100vw, 50vw"
+                />
+              ) : (
+                <ImagePlaceholder size={96} />
+              )}
               {product.isNew && (
                 <div className="absolute top-4 left-4">
                   <Badge variant="new" className="text-[9px]">New Arrival</Badge>
@@ -172,11 +190,40 @@ export default function ProductPage({
                   {formatPrice(product.originalPrice)}
                 </span>
               )}
+              {stockMessage && (
+                <span
+                  className={`text-xs tracking-widest uppercase ${
+                    stockMessage === "Sold out" ? "text-brown/40" : "text-[#9A4A2A]"
+                  }`}
+                >
+                  {stockMessage}
+                </span>
+              )}
             </div>
 
-            <p className="text-sm text-brown/60 leading-relaxed mb-8 border-b border-beige pb-8">
-              {product.description}
-            </p>
+            <div className="mb-8 border-b border-beige pb-8">
+              {product.description && (
+                <p className="text-sm text-brown/60 leading-relaxed whitespace-pre-line">
+                  {product.description}
+                </p>
+              )}
+
+              {/* Main details: Product Code, Color, Size */}
+              {product.mainDetails?.length ? (
+                <dl
+                  className={`grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm ${
+                    product.description ? "mt-6" : ""
+                  }`}
+                >
+                  {product.mainDetails.map((d) => (
+                    <React.Fragment key={d.label}>
+                      <dt className="text-xs tracking-widest uppercase text-brown/40 pt-0.5">{d.label}</dt>
+                      <dd className="text-brown">{d.value}</dd>
+                    </React.Fragment>
+                  ))}
+                </dl>
+              ) : null}
+            </div>
 
             {/* Size Selection */}
             {needsSize && (
@@ -186,21 +233,36 @@ export default function ProductPage({
                 <SizeGuide selectedSize={selectedSize} />
               </div>
               <div className="flex gap-2 flex-wrap">
-                {product.sizes.map((size) => (
-                  <button
-                    key={size}
-                    onClick={() => setSelectedSize(size)}
-                    className={`w-11 h-11 border text-xs transition-all ${
-                      selectedSize === size
-                        ? "border-brown bg-brown text-cream"
-                        : "border-warm-beige text-brown hover:border-brown"
-                    }`}
-                  >
-                    {size}
-                  </button>
-                ))}
+                {product.sizes.map((size) => {
+                  const left = product.variants?.find((v) => v.size === size)?.stock ?? null;
+                  const sizeSoldOut = left === 0;
+                  return (
+                    <div key={size} className="flex flex-col items-center gap-1">
+                      <button
+                        onClick={() => chooseSize(size)}
+                        disabled={sizeSoldOut}
+                        title={sizeSoldOut ? `${size} is sold out` : undefined}
+                        className={`w-11 h-11 border text-xs transition-all ${
+                          sizeSoldOut
+                            ? "border-beige text-brown/30 line-through cursor-not-allowed"
+                            : selectedSize === size
+                              ? "border-brown bg-brown text-cream"
+                              : "border-warm-beige text-brown hover:border-brown"
+                        }`}
+                      >
+                        {size}
+                      </button>
+                      {/* Pieces left for this size (only when stock is tracked) */}
+                      {left !== null && (
+                        <span className={`text-[10px] ${sizeSoldOut ? "text-brown/40" : "text-[#9A4A2A]"}`}>
+                          {sizeSoldOut ? "Sold out" : `${left} left`}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
-              {!selectedSize && (
+              {!selectedSize && !soldOut && (
                 <p className="text-xs text-brown/40 mt-2">Please select a size to continue</p>
               )}
             </div>
@@ -220,18 +282,13 @@ export default function ProductPage({
                   {quantity}
                 </span>
                 <button
-                  onClick={() => setQuantity((q) => q + 1)}
-                  className="w-9 h-9 border border-warm-beige flex items-center justify-center hover:border-brown transition-colors"
+                  onClick={() => setQuantity((q) => Math.min(maxQuantity, q + 1))}
+                  disabled={quantity >= maxQuantity}
+                  className="w-9 h-9 border border-warm-beige flex items-center justify-center hover:border-brown transition-colors disabled:opacity-30 disabled:hover:border-warm-beige"
                 >
                   <Plus size={14} strokeWidth={1.5} />
                 </button>
               </div>
-            </div>
-
-            {/* Fabric badge */}
-            <div className="flex items-center gap-2 mb-8">
-              <span className="text-xs tracking-widest uppercase text-brown/40">Fabric:</span>
-              <span className="text-xs text-brown px-3 py-1 border border-beige">{product.fabric}</span>
             </div>
 
             {/* CTA Buttons */}
@@ -242,7 +299,7 @@ export default function ProductPage({
                 disabled={!canAddToCart}
               >
                 <ShoppingBag size={14} strokeWidth={1.5} />
-                {cartBusy ? "Adding…" : "Add to Cart"}
+                {soldOut || stockLeft === 0 ? "Sold Out" : cartBusy ? "Adding…" : "Add to Cart"}
               </Button>
               <Button
                 onClick={handleBuyNow}
@@ -267,24 +324,28 @@ export default function ProductPage({
 
         {/* Tabs */}
         <div className="mt-16">
-          <Tabs defaultValue="description">
+          <Tabs defaultValue="details">
             <TabsList>
-              <TabsTrigger value="description">Description</TabsTrigger>
-              <TabsTrigger value="fabric">Fabric Details</TabsTrigger>
+              <TabsTrigger value="details">Additional Details</TabsTrigger>
               <TabsTrigger value="shipping">Shipping</TabsTrigger>
               <TabsTrigger value="care">Care Instructions</TabsTrigger>
             </TabsList>
 
-            <TabsContent value="description">
-              <p className="text-sm text-brown/60 leading-relaxed max-w-2xl">
-                {product.description}
-              </p>
-            </TabsContent>
-
-            <TabsContent value="fabric">
-              <p className="text-sm text-brown/60 leading-relaxed max-w-2xl">
-                {product.fabric} — {product.description}
-              </p>
+            <TabsContent value="details">
+              {product.details?.length ? (
+                <dl className="grid max-w-2xl grid-cols-[max-content_1fr] gap-x-8 gap-y-2 text-sm">
+                  {product.details.map((d) => (
+                    <React.Fragment key={d.label}>
+                      <dt className="text-brown/40">{d.label}</dt>
+                      <dd className="text-brown/70">{d.value}</dd>
+                    </React.Fragment>
+                  ))}
+                </dl>
+              ) : (
+                <p className="text-sm text-brown/60 leading-relaxed max-w-2xl">
+                  Handcrafted from a {product.fabric} saree.
+                </p>
+              )}
             </TabsContent>
 
             <TabsContent value="shipping">
@@ -294,9 +355,18 @@ export default function ProductPage({
             </TabsContent>
 
             <TabsContent value="care">
-              <p className="text-sm text-brown/60 leading-relaxed max-w-2xl">
-                {product.careInstructions}
-              </p>
+              <div className="max-w-2xl">
+                <p className="font-serif text-xl text-brown mb-2">{CARE_GUIDE.title}</p>
+                <p className="text-sm text-brown/60 leading-relaxed mb-4">{CARE_GUIDE.intro}</p>
+                <ul className="space-y-2 text-sm text-brown/60 leading-relaxed">
+                  {CARE_GUIDE.steps.map((step) => (
+                    <li key={step} className="flex gap-3">
+                      <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-brown/40" />
+                      {step}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </TabsContent>
           </Tabs>
         </div>

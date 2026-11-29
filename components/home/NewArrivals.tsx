@@ -3,9 +3,10 @@
 import React from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { ImagePlaceholder } from "@/components/product/ImagePlaceholder";
 import { motion } from "framer-motion";
-import { ArrowRight, Eye } from "lucide-react";
-import { products } from "@/data/products";
+import { ArrowRight } from "lucide-react";
+import { products, isSoldOut } from "@/data/products";
 import { Badge } from "@/components/ui/badge";
 
 const newArrivals = products.filter((p) => p.isNew).concat(
@@ -56,17 +57,30 @@ export default function NewArrivals() {
               transition={{ delay: i * 0.1, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
             >
               <div className="group">
-                {/* Image */}
-                <div className="relative overflow-hidden aspect-[3/4] bg-warm-beige/40 mb-4">
-                  <Image
-                    src={product.images[0]}
-                    alt={product.name}
-                    fill
-                    className="object-cover transition-transform duration-700 group-hover:scale-105"
-                    sizes="(max-width: 768px) 50vw, 25vw"
-                  />
+                {/* Image (opens the product page) */}
+                <Link
+                  href={`/product/${product.slug}`}
+                  aria-label={product.name}
+                  className="relative block overflow-hidden aspect-[3/4] bg-warm-beige/40 mb-4"
+                >
+                  {product.images[0] ? (
+                    <Image
+                      src={product.images[0]}
+                      alt={product.name}
+                      fill
+                      className="object-cover transition-transform duration-700 group-hover:scale-105"
+                      sizes="(max-width: 768px) 50vw, 25vw"
+                    />
+                  ) : (
+                    <ImagePlaceholder />
+                  )}
 
                   {/* Badges */}
+                  {isSoldOut(product) && (
+                        <span className="absolute top-3 right-3 bg-cream/90 px-2 py-1 text-[9px] tracking-widest uppercase text-brown">
+                          Sold out
+                        </span>
+                      )}
                   <div className="absolute top-3 left-3 flex flex-col gap-1.5">
                     {product.isNew && (
                       <Badge variant="new" className="text-[8px]">New</Badge>
@@ -75,18 +89,7 @@ export default function NewArrivals() {
                       <Badge variant="bestseller" className="text-[8px]">Bestseller</Badge>
                     )}
                   </div>
-
-                  {/* Quick View */}
-                  <div className="absolute bottom-0 left-0 right-0 translate-y-full group-hover:translate-y-0 transition-transform duration-300">
-                    <Link
-                      href={`/product/${product.slug}`}
-                      className="flex items-center justify-center gap-2 bg-brown text-cream py-3 text-xs tracking-widest uppercase w-full"
-                    >
-                      <Eye size={12} strokeWidth={1.5} />
-                      Quick View
-                    </Link>
-                  </div>
-                </div>
+                </Link>
 
                 {/* Info */}
                 <div>

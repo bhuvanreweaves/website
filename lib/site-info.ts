@@ -33,4 +33,15 @@ export const POLICY = {
   refundTime: "5–7 working days",
 };
 
-export const SHIPPING_SUMMARY = `Free shipping across India. Delivered in ${POLICY.deliveryTime}. All sales are final — no returns or exchanges. Items that arrive damaged or defective are covered by our Returns Policy.`;
+/** "Care Instructions" tab on every product page (the same for all products). */
+export const CARE_GUIDE = {
+  title: "A Little Care Goes a Long Way",
+  intro: "Every piece is pre-washed and thoughtfully prepared before it makes its way to you.",
+  steps: [
+    "We recommend gentle hand washing separately in cold water with a mild detergent, only when needed.",
+    "Dry in the shade, away from direct sunlight.",
+    "Iron on medium heat, if required.",
+  ],
+};
+
+export const SHIPPING_SUMMARY =`Free shipping across India. Delivered in ${POLICY.deliveryTime}. All sales are final — no returns or exchanges. Items that arrive damaged or defective are covered by our Returns Policy.`;

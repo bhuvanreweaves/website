@@ -11,7 +11,7 @@ import { productCategories, type ProductCategory } from "@/data/products";
 const TILES: { id: ProductCategory; title: string; subtitle?: string }[] = [
   { id: "shirts", title: "Shirts" },
   { id: "kurtas", title: "Kurtas" },
-  { id: "couple-set", title: "Couple Sets", subtitle: "Thalaivan x Thalaivi" },
+  { id: "couple-set", title: "Thalaivan x Thalaivi" },
 ];
 
 export default function FeaturedCategories() {
