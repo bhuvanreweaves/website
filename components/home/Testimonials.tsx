@@ -4,7 +4,8 @@ import React, { useEffect, useState } from "react";
 import Image from "next/image";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { Star, ChevronLeft, ChevronRight, Instagram } from "lucide-react";
-import { testimonials } from "@/data/testimonials";
+import type { Testimonial } from "@/data/testimonials";
+import { fetchTestimonials } from "@/lib/testimonials-api";
 
 const PHOTO_INTERVAL_MS = 3500;
 
@@ -17,6 +18,11 @@ const initials = (name: string) =>
     .toUpperCase();
 
 export default function Testimonials() {
+  // Managed in the Medusa admin under "Testimonials"
+  const [testimonials, setTestimonials] = useState<Testimonial[]>([]);
+  useEffect(() => {
+    fetchTestimonials().then(setTestimonials);
+  }, []);
   const [current, setCurrent] = useState(0);
   const [photoIndex, setPhotoIndex] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -34,7 +40,8 @@ export default function Testimonials() {
 
   if (!t) return null;
 
-  const profileUrl = `https://instagram.com/${t.instagram}`;
+  const profileUrl = t.instagram ? `https://instagram.com/${t.instagram}` : null;
+  const details = [t.location, t.product].filter(Boolean).join(" · ");
   const goTo = (i: number) => {
     setCurrent((i + testimonials.length) % testimonials.length);
     setPhotoIndex(0);
@@ -74,7 +81,7 @@ export default function Testimonials() {
                 <Image
                   key={src}
                   src={src}
-                  alt={`${t.name} wearing their ${t.product}${
+                  alt={`${t.name}${t.product ? ` wearing their ${t.product}` : ""}${
                     photoCount > 1 ? ` (photo ${i + 1} of ${photoCount})` : ""
                   }`}
                   fill
@@ -104,6 +111,7 @@ export default function Testimonials() {
                 </div>
               )}
 
+              {profileUrl && (
               <a
                 href={profileUrl}
                 target="_blank"
@@ -112,6 +120,7 @@ export default function Testimonials() {
               >
                 <Instagram size={13} strokeWidth={1.75} />@{t.instagram}
               </a>
+              )}
             </div>
 
             {/* Story */}
@@ -142,17 +151,17 @@ export default function Testimonials() {
                 )}
                 <div>
                   <p className="text-sm font-medium text-brown">{t.name}</p>
-                  <a
-                    href={profileUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center gap-1 text-xs text-brown/60 transition-colors hover:text-brown"
-                  >
-                    <Instagram size={12} strokeWidth={1.75} />@{t.instagram}
-                  </a>
-                  <p className="mt-0.5 text-xs text-brown/50">
-                    {t.location} · {t.product}
-                  </p>
+                  {profileUrl && (
+                    <a
+                      href={profileUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-1 text-xs text-brown/60 transition-colors hover:text-brown"
+                    >
+                      <Instagram size={12} strokeWidth={1.75} />@{t.instagram}
+                    </a>
+                  )}
+                  {details && <p className="mt-0.5 text-xs text-brown/50">{details}</p>}
                 </div>
               </div>
 
